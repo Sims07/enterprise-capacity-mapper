@@ -11,7 +11,7 @@ Ce document fixe les frontières fonctionnelles avant l’ajout d’une interfac
 - Le modèle de cartographie existant reste la source de vérité.
 - L’analyse est en lecture seule : elle ne corrige, ne renomme et ne supprime aucun élément.
 - Le modèle et les résultats d’analyse ne sont pas fusionnés dans le JSON métier ni dans les exports.
-- Les fournisseurs conversationnels sont branchés derrière un contrat commun dans `src/services/ai/companionProviders.js` : Ollama, OpenAI et Google Gemini.
+- Les fournisseurs conversationnels sont branchés derrière un contrat commun dans `src/adapters/ai/providerClient.ts` : Ollama, OpenAI, Google Gemini et Albert API.
 
 ## Vocabulaire métier
 
@@ -139,10 +139,11 @@ Les tests Cypress de ce lot valident l’ouverture du panneau, la disponibilité
 
 ## Lot 3 — Fournisseurs conversationnels
 
-Le compagnon peut utiliser trois fournisseurs derrière `sendCompanionMessage` :
+Le compagnon peut utiliser quatre fournisseurs derrière `sendCompanionMessage` :
 
 - **Ollama** : appel local `/api/chat`, par défaut sur `http://localhost:11434`, avec streaming activé (`stream: true`). Le navigateur lit les événements JSON successifs et affiche les fragments de `message.content` au fil de leur réception. Certains modèles de type Qwen émettent d'abord un flux `message.thinking` : ces fragments sont eux aussi affichés immédiatement dans un panneau **Réflexion transmise par le modèle**, distinct de la réponse métier. Le panneau est ouvert pendant la génération puis replié à la fin, mais reste consultable intégralement. L’interface indique l’activité du modèle avant le premier fragment de réponse, puis « Réponse en cours de génération… » tant que le flux continue. Le délai maximal de génération est de trois minutes. Ollama doit être démarré et autoriser les requêtes CORS de l’origine GitHub Pages ou de développement.
 - **OpenAI** : appel à l’API Chat Completions, avec un modèle configurable et une clé Bearer.
+- **Albert API (DINUM)** : API compatible OpenAI, URL officielle `https://albert.api.etalab.gouv.fr`, modèle configurable (`albert-large` par défaut, à vérifier selon le compte), clé Bearer non persistée. Voir https://albert.api.etalab.gouv.fr/swagger. Les appels directs nécessitent une politique CORS compatible avec GitHub Pages ; sinon utiliser un proxy HTTPS approuvé par l’organisation. Aucun proxy public ni secret embarqué. Vérifier les règles de confidentialité avant de transmettre une cartographie réelle.
 - **Google Gemini** : appel à `generateContent`, avec modèle et URL de service configurables.
 
 ### Activation et données transmises
@@ -157,7 +158,7 @@ Le compagnon peut utiliser trois fournisseurs derrière `sendCompanionMessage` :
 
 ### Vérifications
 
-Les tests unitaires couvrent le format d’appel et l’extraction de réponse des trois fournisseurs, la lecture progressive des fragments Ollama (`thinking` et `content` séparés), le refus d’un appel cloud sans clé, la présence effective des domaines, capacités, applications, relations et attributs métier personnalisés dans le message utilisateur transmis, l’exclusion des champs internes non autorisés et la neutralisation des détails du corps d’erreur HTTP. Les tests Cypress simulent Ollama sans appel réseau réel, vérifient l’indicateur d’attente et contrôlent que la clé cloud n’est pas persistée. Aucun test ne nécessite de clé réelle ni de compte fournisseur.
+Les tests unitaires couvrent le format d’appel et l’extraction de réponse des quatre fournisseurs, la lecture progressive des fragments Ollama (`thinking` et `content` séparés), le refus d’un appel cloud sans clé, la présence effective des domaines, capacités, applications, relations et attributs métier personnalisés dans le message utilisateur transmis, l’exclusion des champs internes non autorisés et la neutralisation des détails du corps d’erreur HTTP. Les tests Cypress simulent Ollama sans appel réseau réel, vérifient l’indicateur d’attente et contrôlent que la clé cloud n’est pas persistée. Aucun test ne nécessite de clé réelle ni de compte fournisseur.
 
 ### Précision sur le streaming de la réflexion (novembre 2026)
 
