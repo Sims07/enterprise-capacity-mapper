@@ -99,10 +99,47 @@ function formatAnswerInline(text: string) {
 
 function FormattedAnswer({ text, testId }: { text: string; testId?: string }) {
   const lines = String(text ?? '').replace(/\r\n/g, '\n').split('\n');
+  // Accept ordinary Markdown and providers escaping the leading pipe.
+  const cells = (line: string) => {
+    const normalized = line.trim().replace(/^\\\|/, '|');
+    if (!normalized.startsWith('|') || !normalized.endsWith('|')) return null;
+    const values = normalized.slice(1, -1).split(/(?<!\\)\|/).map(value => value.trim().replace(/\\([|*])/g, '$1'));
+    return values.length > 1 ? values : null;
+  };
+  const skipped = new Set<number>();
+  const nextNonBlank = (index: number) => {
+    while (index < lines.length && !lines[index].trim()) index++;
+    return index;
+  };
   return (
     <div className="companion-answer-text companion-formatted-answer" data-testid={testId}>
       {lines.map((rawLine, index) => {
+        if (skipped.has(index)) return null;
         const line = rawLine.trim();
+        const header = cells(line);
+        const separatorIndex = nextNonBlank(index + 1);
+        const separator = cells(lines[separatorIndex] ?? '');
+        if (header && separator && separator.length === header.length && separator.every(value => /^:?-{3,}:?$/.test(value))) {
+          const rows: string[][] = [];
+          let cursor = nextNonBlank(separatorIndex + 1);
+          let last = separatorIndex;
+          while (cursor < lines.length) {
+            const row = cells(lines[cursor]);
+            if (!row || row.length !== header.length) break;
+            rows.push(row);
+            last = cursor;
+            cursor = nextNonBlank(cursor + 1);
+          }
+          for (let i = index + 1; i <= last; i++) skipped.add(i);
+          return (
+            <div className="companion-answer-table-scroll" key={index} tabIndex={0} role="region" aria-label="Tableau de la réponse">
+              <table className="companion-answer-table">
+                <thead><tr>{header.map((cell, column) => <th key={column} scope="col">{formatAnswerInline(cell)}</th>)}</tr></thead>
+                <tbody>{rows.map((row, rowIndex) => <tr key={rowIndex}>{row.map((cell, column) => <td key={column}>{formatAnswerInline(cell)}</td>)}</tr>)}</tbody>
+              </table>
+            </div>
+          );
+        }
         if (!line) return <div className="companion-answer-spacer" aria-hidden="true" key={index} />;
         const heading = line.match(/^#{1,3}\s+(.+)$/) || line.match(/^\*\*(.+)\*\*:?[ \t]*$/)
           || (line.endsWith(':') && line.length <= 90 ? [line, line.slice(0, -1)] : null);
