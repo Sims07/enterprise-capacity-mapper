@@ -9,7 +9,7 @@ test('Albert utilise la clé de session sans la persister', async ({ page }) => 
       const url = typeof input === 'string' ? input : input instanceof Request ? input.url : String(input);
       if (url !== 'https://albert.api.etalab.gouv.fr/v1/chat/completions') return nativeFetch(input, init);
       const authenticated = new Headers(init?.headers).get('Authorization') === 'Bearer fake-albert-key';
-      return Promise.resolve(new Response(JSON.stringify({ choices: [{ message: { content: 'Réponse Albert authentifiée.' } }] }), {
+      return Promise.resolve(new Response(JSON.stringify({ choices: [{ message: { content: 'Réponse Albert authentifiée.\n\n| Domaine | Code |\n\n\\|---|---|\n\n\\| **GS** | GCS |\n\n\\| CFP | GAS |\n\nConclusion.' } }] }), {
         status: authenticated ? 200 : 401, headers: { 'Content-Type': 'application/json' },
       }));
     };
@@ -27,5 +27,10 @@ test('Albert utilise la clé de session sans la persister', async ({ page }) => 
   await page.getByTestId('companion-question').fill('Analyse la cartographie');
   await page.getByTestId('companion-submit').click();
   await expect(page.getByTestId('companion-answer')).toContainText('Réponse Albert authentifiée.');
+  const table = page.getByTestId('companion-answer').getByRole('table');
+  await expect(table.getByRole('columnheader')).toHaveCount(2);
+  await expect(table.getByRole('row')).toHaveCount(3);
+  await expect(table.getByRole('cell', { name: 'GS', exact: true }).locator('strong')).toHaveText('GS');
+  await expect(page.getByTestId('companion-answer')).toContainText('Conclusion.');
   expect(await page.evaluate(() => JSON.stringify(localStorage))).not.toContain('fake-albert-key');
 });
