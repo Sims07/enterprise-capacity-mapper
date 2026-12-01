@@ -230,3 +230,46 @@ test('masque le corps de réponse du fournisseur dans les erreurs HTTP', async (
 test('Albert refuse une requête sans clé', async () => {
   await assert.rejects(sendCompanionRequest({ provider: 'albert', model: 'albert-large', question: 'Analyse', cartography, fetchImpl: async () => { throw new Error('appel inattendu'); } }), /clé API/);
 });
+
+test('Albert lit le SSE progressivement, y compris les fragments UTF-8 et CRLF', async () => {
+  const events = ['data: {"choices":[{"delta":{"content":"Première"}}]}\r\n\r\n', 'data: {"choices":[{"delta":{"content":" conclusion."}}]}\n\n', 'data: [DONE]\n\n'];
+  const received = [];
+  let release;
+  const gate = new Promise(resolve => { release = resolve; });
+  let first;
+  const firstChunk = new Promise(resolve => { first = resolve; });
+  const result = sendCompanionRequest({
+    provider: 'albert', model: 'albert-large', apiKey: 'fake-key', question: 'Analyse', cartography,
+    onChunk: chunk => { received.push(chunk); first(); },
+    fetchImpl: async (url, options) => {
+      assert.equal(JSON.parse(options.body).stream, true);
+      const encoder = new TextEncoder();
+      const bytes = encoder.encode(events[0]);
+      const split = bytes.indexOf(195) + 1;
+      return new Response(new ReadableStream({
+        async start(controller) {
+          controller.enqueue(bytes.slice(0, split));
+          controller.enqueue(bytes.slice(split));
+          await gate;
+          controller.enqueue(encoder.encode(events[1] + events[2]));
+          controller.close();
+        },
+      }), { headers: { 'Content-Type': 'text/event-stream' } });
+    },
+  });
+  await firstChunk;
+  assert.deepEqual(received, ['Première']);
+  release();
+  assert.equal(await result, 'Première conclusion.');
+  assert.deepEqual(received, ['Première', ' conclusion.']);
+});
+
+test('Albert signale un flux interrompu après un fragment', async () => {
+  const received = [];
+  await assert.rejects(sendCompanionRequest({
+    provider: 'albert', model: 'albert-large', apiKey: 'fake-key', question: 'Analyse', cartography,
+    onChunk: chunk => received.push(chunk),
+    fetchImpl: async () => new Response('data: {"choices":[{"delta":{"content":"Partiel"}}]}\n\n', { headers: { 'Content-Type': 'text/event-stream' } }),
+  }), /interrompu/);
+  assert.deepEqual(received, ['Partiel']);
+});
