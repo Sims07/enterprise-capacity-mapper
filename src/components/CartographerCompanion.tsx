@@ -531,7 +531,7 @@ export default function CartographerCompanion({ model, darkMode = false, aiCompa
       setQuery('');
       stickToBottom.current = true;
       try {
-        const aiCompanion = aiCompanionFactory(providerSettings);
+        const aiCompanion = aiCompanionFactory({ ...providerSettings, apiKey });
         const answer = await aiCompanion.ask({
           question,
           cartography: model,
@@ -874,6 +874,9 @@ export default function CartographerCompanion({ model, darkMode = false, aiCompa
                   <span>Clé API (non enregistrée)</span>
                   <input data-testid="companion-provider-key" type="password" value={apiKey} onChange={event => setApiKey(event.target.value)} autoComplete="new-password" placeholder="Saisir la clé pour cette session" />
                 </label>
+              )}
+              {providerSettings.provider === 'albert' && (
+                <p className="companion-provider-warning">Albert API : indique un modèle de génération accessible à ton compte (voir le catalogue sur le Swagger officiel). Si le navigateur bloque les appels CORS, utilise uniquement un proxy HTTPS de confiance autorisé par ton organisation.</p>
               )}
               <label className="companion-provider-enable">
                 <input data-testid="companion-provider-enabled" type="checkbox" checked={providerSettings.enabled} onChange={event => setProviderSettings(current => ({ ...current, enabled: event.target.checked }))} />
