@@ -107,6 +107,53 @@ async function readOllamaStream(response, onChunk, onThinkingChunk) {
   return answer;
 }
 
+async function readAlbertStream(response, onChunk) {
+  if (!response.ok) throw new Error('Le fournisseur a répondu avec le statut HTTP ' + response.status + '.');
+  // A non-streaming JSON response is supported without issuing a second request.
+  if (!response.headers?.get('content-type')?.includes('text/event-stream')) {
+    return (await response.json())?.choices?.[0]?.message?.content;
+  }
+  if (!response.body?.getReader) throw new Error('Le navigateur ne permet pas de lire le flux Albert.');
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = '', answer = '', completed = false;
+  const consume = event => {
+    const data = event.split(/\r?\n/).filter(line => line.startsWith('data:'))
+      .map(line => line.slice(5).replace(/^ /, '')).join('\n');
+    if (!data || completed) return;
+    if (data.trim() === '[DONE]') { completed = true; return; }
+    let payload;
+    try { payload = JSON.parse(data); }
+    catch { throw new Error('Albert a renvoyé un événement SSE invalide.'); }
+    if (payload?.error) throw new Error('Albert a signalé une erreur pendant la génération.');
+    const content = payload?.choices?.[0]?.delta?.content;
+    if (typeof content === 'string' && content) {
+      answer += content;
+      onChunk?.(content);
+    }
+    if (payload?.choices?.[0]?.finish_reason != null) completed = true;
+  };
+  try {
+    while (!completed) {
+      const { value, done } = await reader.read();
+      if (done) {
+        buffer += decoder.decode();
+        if (buffer.trim()) consume(buffer);
+        break;
+      }
+      buffer += decoder.decode(value, { stream: true });
+      const events = buffer.split(/\r?\n\r?\n/);
+      buffer = events.pop() || '';
+      for (const event of events) consume(event);
+    }
+    if (!completed) throw new Error('Le flux Albert a été interrompu avant sa fin.');
+    return answer;
+  } finally {
+    try { await reader.cancel(); } catch { /* Connection already closed. */ }
+    reader.releaseLock();
+  }
+}
+
 export async function sendCompanionRequest({ provider, model, endpoint, apiKey = '', question, cartography, history = [], personaInstructions = '', fetchImpl = fetch, onChunk, onThinkingChunk }) {
   if (!Object.hasOwn(PROVIDER_DEFAULTS, provider)) throw new Error('Choisis un fournisseur reconnu.');
   if (!String(model || '').trim()) throw new Error('Renseigne le nom du modèle.');
@@ -142,7 +189,7 @@ export async function sendCompanionRequest({ provider, model, endpoint, apiKey =
     if (provider === 'ollama') {
       response = await fetchImpl(url, { ...options, body: JSON.stringify({ model: model.trim(), stream: true, messages }) });
     } else if ((provider === 'openai' || provider === 'albert')) {
-      response = await fetchImpl(url, { ...options, headers: { ...options.headers, Authorization: `Bearer ${apiKey.trim()}` }, body: JSON.stringify({ model: model.trim(), messages, stream: false }) });
+      response = await fetchImpl(url, { ...options, headers: { ...options.headers, Authorization: `Bearer ${apiKey.trim()}` }, body: JSON.stringify({ model: model.trim(), messages, stream: provider === 'albert' }) });
     } else {
       const contents = [
         ...recentHistory.map(item => ({ role: item.role === 'assistant' ? 'model' : 'user', parts: [{ text: item.content }] })),
@@ -151,10 +198,10 @@ export async function sendCompanionRequest({ provider, model, endpoint, apiKey =
       response = await fetchImpl(url, { ...options, headers: { ...options.headers, 'x-goog-api-key': apiKey.trim() }, body: JSON.stringify({ systemInstruction: { parts: [{ text: system }] }, contents, generationConfig: { temperature: 0.2 } }) });
     }
 
-    const data = provider === 'ollama' ? await readOllamaStream(response, onChunk, onThinkingChunk) : await readResponse(response);
-    const answer = provider === 'ollama'
+    const data = provider === 'ollama' ? await readOllamaStream(response, onChunk, onThinkingChunk) : provider === 'albert' ? await readAlbertStream(response, onChunk) : await readResponse(response);
+    const answer = provider === 'ollama' || provider === 'albert'
       ? data
-      : (provider === 'openai' || provider === 'albert')
+      : provider === 'openai'
         ? data?.choices?.[0]?.message?.content
         : data?.candidates?.[0]?.content?.parts?.map(part => part.text || '').join('\n');
     if (typeof answer !== 'string' || !answer.trim()) throw new Error('Le fournisseur n’a renvoyé aucune réponse textuelle.');
