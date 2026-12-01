@@ -43,3 +43,13 @@ test('companion preferences reject unknown providers and recover from malformed 
     assert.equal(adapter.load().enabled, false);
   });
 });
+
+test('Albert preferences persist without API key', () => {
+  withStorage(values => {
+    const adapter = createCompanionPreferencesAdapter();
+    const settings = { provider: 'albert', model: adapter.defaults.albert.model, endpoint: adapter.defaults.albert.endpoint, enabled: true };
+    adapter.save({ ...settings, apiKey: 'fake-key' });
+    assert.deepEqual(adapter.load(), settings);
+    assert.doesNotMatch(values.get(KEY), /fake-key/);
+  });
+});

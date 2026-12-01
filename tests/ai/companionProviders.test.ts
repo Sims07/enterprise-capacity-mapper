@@ -213,3 +213,20 @@ test('masque le corps de réponse du fournisseur dans les erreurs HTTP', async (
     error => error.message.includes('503') && !error.message.includes('internal details')
   );
 });
+
+ test('Albert utilise Chat Completions avec la clé Bearer et son URL officielle', async () => {
+  const answer = await sendCompanionRequest({
+    provider: 'albert', model: 'albert-large', apiKey: 'fake-key', question: 'Analyse', cartography,
+    fetchImpl: async (url, options) => {
+      assert.equal(url, 'https://albert.api.etalab.gouv.fr/v1/chat/completions');
+      assert.equal(options.headers.Authorization, 'Bearer fake-key');
+      assert.equal(JSON.parse(options.body).model, 'albert-large');
+      assert.doesNotMatch(options.body, /fake-key/);
+      return response({ choices: [{ message: { content: 'Analyse Albert.' } }] });
+    },
+  });
+  assert.equal(answer, 'Analyse Albert.');
+});
+test('Albert refuse une requête sans clé', async () => {
+  await assert.rejects(sendCompanionRequest({ provider: 'albert', model: 'albert-large', question: 'Analyse', cartography, fetchImpl: async () => { throw new Error('appel inattendu'); } }), /clé API/);
+});

@@ -1,5 +1,6 @@
 const PROVIDER_DEFAULTS = {
   ollama: { label: 'Ollama (local)', model: 'llama3.2', endpoint: 'http://localhost:11434' },
+  albert: { label: 'Albert API (DINUM)', model: 'albert-large', endpoint: 'https://albert.api.etalab.gouv.fr' },
   openai: { label: 'OpenAI', model: 'gpt-4o-mini', endpoint: 'https://api.openai.com' },
   gemini: { label: 'Google Gemini', model: 'gemini-2.5-flash', endpoint: 'https://generativelanguage.googleapis.com' },
 };
@@ -42,7 +43,7 @@ function makeSystemPrompt(personaInstructions = '') {
 function endpointFor(provider, endpoint, model) {
   const base = String(endpoint || PROVIDER_DEFAULTS[provider].endpoint).trim().replace(/\/+$/, '');
   if (provider === 'ollama') return /\/api\/chat$/.test(base) ? base : `${base}/api/chat`;
-  if (provider === 'openai') {
+  if ((provider === 'openai' || provider === 'albert')) {
     if (/\/chat\/completions$/.test(base)) return base;
     return `${base}${/\/v1$/.test(base) ? '' : '/v1'}/chat/completions`;
   }
@@ -140,7 +141,7 @@ export async function sendCompanionRequest({ provider, model, endpoint, apiKey =
     let response;
     if (provider === 'ollama') {
       response = await fetchImpl(url, { ...options, body: JSON.stringify({ model: model.trim(), stream: true, messages }) });
-    } else if (provider === 'openai') {
+    } else if ((provider === 'openai' || provider === 'albert')) {
       response = await fetchImpl(url, { ...options, headers: { ...options.headers, Authorization: `Bearer ${apiKey.trim()}` }, body: JSON.stringify({ model: model.trim(), messages, stream: false }) });
     } else {
       const contents = [
@@ -153,7 +154,7 @@ export async function sendCompanionRequest({ provider, model, endpoint, apiKey =
     const data = provider === 'ollama' ? await readOllamaStream(response, onChunk, onThinkingChunk) : await readResponse(response);
     const answer = provider === 'ollama'
       ? data
-      : provider === 'openai'
+      : (provider === 'openai' || provider === 'albert')
         ? data?.choices?.[0]?.message?.content
         : data?.candidates?.[0]?.content?.parts?.map(part => part.text || '').join('\n');
     if (typeof answer !== 'string' || !answer.trim()) throw new Error('Le fournisseur n’a renvoyé aucune réponse textuelle.');

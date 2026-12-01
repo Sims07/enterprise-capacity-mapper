@@ -1,0 +1,31 @@
+import { expect, test } from '../fixtures';
+
+test.use({ serviceWorkers: 'block' });
+
+test('Albert utilise la clé de session sans la persister', async ({ page }) => {
+  await page.addInitScript(() => {
+    const nativeFetch = window.fetch.bind(window);
+    window.fetch = (input, init) => {
+      const url = typeof input === 'string' ? input : input instanceof Request ? input.url : String(input);
+      if (url !== 'https://albert.api.etalab.gouv.fr/v1/chat/completions') return nativeFetch(input, init);
+      const authenticated = new Headers(init?.headers).get('Authorization') === 'Bearer fake-albert-key';
+      return Promise.resolve(new Response(JSON.stringify({ choices: [{ message: { content: 'Réponse Albert authentifiée.' } }] }), {
+        status: authenticated ? 200 : 401, headers: { 'Content-Type': 'application/json' },
+      }));
+    };
+  });
+  await page.goto('/');
+  await page.evaluate(() => localStorage.clear());
+  await page.reload();
+  await page.getByTestId('companion-launcher').click();
+  await page.getByTestId('companion-settings-toggle').click();
+  await page.getByTestId('companion-provider').selectOption('albert');
+  await expect(page.getByTestId('companion-provider-endpoint')).toHaveValue('https://albert.api.etalab.gouv.fr');
+  await page.getByTestId('companion-provider-key').fill('fake-albert-key');
+  await page.getByTestId('companion-provider-enabled').check();
+  await page.getByTestId('companion-mode-conversation').click();
+  await page.getByTestId('companion-question').fill('Analyse la cartographie');
+  await page.getByTestId('companion-submit').click();
+  await expect(page.getByTestId('companion-answer')).toContainText('Réponse Albert authentifiée.');
+  expect(await page.evaluate(() => JSON.stringify(localStorage))).not.toContain('fake-albert-key');
+});
